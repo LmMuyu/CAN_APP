@@ -13,9 +13,13 @@ export type ByteOrder = 'intel' | 'motorola'
 export type IntSign = 'unsigned' | 'signed'
 export type FloatPrecision = 'auto' | 'f32' | 'f64'
 
+/** 卡片内选择的转换目标类型：浮点 / 整数 */
+export type ConversionKind = 'float' | 'int'
+
 /**
- * 一条跟踪规则：跟踪某个 CAN ID 的帧，并把它的一段连续字节按类型转换。
+ * 一条跟踪规则：跟踪某个 CAN ID 的帧，并把它的一段连续字节按所选类型转换。
  * 连续字节区间为 [rangeStart, rangeStart + rangeLength)。
+ * 区间由卡片字节条上的两步点选产生：第一次点击起始字节、第二次点击结束字节。
  */
 export interface ConversionRule {
   /** 目标 CAN ID 的 HEX 文本（可带 0x）；空串表示尚未选择 ID，不参与表格转换 */
@@ -27,36 +31,44 @@ export interface ConversionRule {
   byteOrder: ByteOrder
 }
 
-/** 浮点跟踪规则（精度可选自动 / 固定 Float32 / Float64） */
-export interface FloatConversionRule extends ConversionRule {
+/**
+ * 一张「跟踪数据帧」卡片对应的统一规则：
+ * 同一张卡片内可随时在浮点 / 整数之间切换，类型专属参数（精度 / 符号）始终保留。
+ */
+export interface TrackedConversionRule extends ConversionRule {
+  /** 卡片内当前选择的转换类型 */
+  kind: ConversionKind
+  /** 浮点模式：精度可选自动 / 固定 Float32 / Float64 */
   precision: FloatPrecision
-}
-
-/** 整数跟踪规则（无符号 / 有符号二补码） */
-export interface IntConversionRule extends ConversionRule {
+  /** 整数模式：无符号 / 有符号二补码 */
   sign: IntSign
 }
 
 /**
  * 数据转换面板的全部状态（仅保存在渲染进程内存中，不持久化）。
- * 浮点与整数各自维护一个独立的多帧跟踪规则列表：
- * 同一类型可同时跟踪多个不同 ID，两类之间也完全互不干扰。
+ * 所有被跟踪的数据帧卡片放在同一个列表中，浮点 / 整数类型在各卡片内单独选择。
  */
 export interface ConverterState {
-  floatRules: FloatConversionRule[]
-  intRules: IntConversionRule[]
+  rules: TrackedConversionRule[]
 }
 
-export function createFloatRule(idText = ''): FloatConversionRule {
-  return { idText, rangeStart: 0, rangeLength: 4, byteOrder: 'intel', precision: 'auto' }
-}
-
-export function createIntRule(idText = ''): IntConversionRule {
-  return { idText, rangeStart: 0, rangeLength: 4, byteOrder: 'intel', sign: 'unsigned' }
+export function createTrackedRule(
+  idText = '',
+  kind: ConversionKind = 'float'
+): TrackedConversionRule {
+  return {
+    idText,
+    kind,
+    rangeStart: 0,
+    rangeLength: 4,
+    byteOrder: 'intel',
+    precision: 'auto',
+    sign: 'unsigned'
+  }
 }
 
 export function createDefaultConverterState(): ConverterState {
-  return { floatRules: [], intRules: [] }
+  return { rules: [] }
 }
 
 export function rangeIndices(start: number, length: number): number[] {
@@ -241,10 +253,10 @@ function resolveRuleIndices(
 }
 
 /**
- * 按一条浮点跟踪规则转换一帧（调用方负责按帧 ID 选中规则）：
+ * 按一张浮点卡片的规则转换一帧（调用方负责按帧 ID 选中规则）：
  * 区间非法 → —；区间长度不满足精度要求（自动模式需恰好 4/8 字节）→ —。
  */
-export function convertFloatRule(frame: CanFrame, rule: FloatConversionRule): string {
+export function convertFloatRule(frame: CanFrame, rule: TrackedConversionRule): string {
   const indices = resolveRuleIndices(frame.data, rule.rangeStart, rule.rangeLength)
   if (indices === null) return '—'
   const value = bytesToFloat(frame.data, indices, rule.byteOrder, rule.precision)
@@ -252,12 +264,17 @@ export function convertFloatRule(frame: CanFrame, rule: FloatConversionRule): st
 }
 
 /**
- * 按一条整数跟踪规则转换一帧（调用方负责按帧 ID 选中规则）：
+ * 按一张整数卡片的规则转换一帧（调用方负责按帧 ID 选中规则）：
  * 支持 1~8 字节、有符号二补码；区间非法时为 —。
  */
-export function convertIntRule(frame: CanFrame, rule: IntConversionRule): string {
+export function convertIntRule(frame: CanFrame, rule: TrackedConversionRule): string {
   const indices = resolveRuleIndices(frame.data, rule.rangeStart, rule.rangeLength)
   if (indices === null) return '—'
   const value = bytesToInteger(frame.data, indices, rule.byteOrder, rule.sign === 'signed')
   return value === null ? '—' : value.toString()
+}
+
+/** 按卡片当前选择的 kind 派发浮点 / 整数转换，供卡片结果与表格列共用 */
+export function convertRule(frame: CanFrame, rule: TrackedConversionRule): string {
+  return rule.kind === 'float' ? convertFloatRule(frame, rule) : convertIntRule(frame, rule)
 }

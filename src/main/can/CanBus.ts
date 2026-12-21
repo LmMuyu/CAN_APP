@@ -22,6 +22,18 @@ export class CanBus {
   private activeDriverId: string | null = null
   private pendingFrames: CanFrame[] = []
   private flushTimer: ReturnType<typeof setInterval> | null = null
+  /** 连接/断开生命周期串行链，防止 HMR 重挂载或重入点击造成驱动交错、句柄泄漏 */
+  private lifecycleChain: Promise<unknown> = Promise.resolve()
+
+  /** 所有连接/断开操作排队执行；链条本身不会因上一次失败而断裂 */
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.lifecycleChain.then(task, task)
+    this.lifecycleChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
 
   listDrivers(): DriverDescriptor[] {
     return DRIVER_DESCRIPTORS
@@ -38,20 +50,35 @@ export class CanBus {
     }))
   }
 
-  async connect(options: ConnectOptions): Promise<void> {
-    // 切换驱动前先释放旧设备
-    await this.disconnect()
+  connect(options: ConnectOptions): Promise<void> {
+    return this.exclusive(async () => {
+      // 切换驱动前先释放旧设备（内部方法，避免与 exclusive 链嵌套死锁）
+      await this.disconnectInternal()
 
-    const driver = createDriver(options.driverId)
-    driver.onFrame((frame) => this.handleIncoming(frame))
-    await driver.open(options)
+      const driver = createDriver(options.driverId)
+      driver.onFrame((frame) => this.handleIncoming(frame))
+      try {
+        await driver.open(options)
+      } catch (err) {
+        // open 失败时驱动内部已尽力释放串口；这里再兜底关闭一次，杜绝孤儿句柄占用 COM 口
+        await driver.close().catch((closeErr) => {
+          console.error('[CanBus] 连接失败后清理驱动异常：', closeErr)
+        })
+        throw err
+      }
 
-    this.driver = driver
-    this.activeDriverId = options.driverId
-    this.flushTimer = setInterval(() => this.flush(), 32)
+      this.driver = driver
+      this.activeDriverId = options.driverId
+      if (this.flushTimer) clearInterval(this.flushTimer)
+      this.flushTimer = setInterval(() => this.flush(), 32)
+    })
   }
 
-  async disconnect(): Promise<void> {
+  disconnect(): Promise<void> {
+    return this.exclusive(() => this.disconnectInternal())
+  }
+
+  private async disconnectInternal(): Promise<void> {
     if (this.flushTimer) {
       clearInterval(this.flushTimer)
       this.flushTimer = null
@@ -62,6 +89,7 @@ export class CanBus {
       const driver = this.driver
       this.driver = null
       this.activeDriverId = null
+      // 驱动 close 已保证内部所有等待都有超时兜底，这里再加一层 catch 防止意外抛出
       await driver.close().catch((err) => {
         console.error('[CanBus] 关闭驱动失败：', err)
       })

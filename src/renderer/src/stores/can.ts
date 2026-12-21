@@ -12,6 +12,27 @@ import type {
 const HARD_MAX_FRAMES = 200_000
 /** 表格默认保留的渲染帧（环形裁剪），原始数据以 CSV 记录为准 */
 const DEFAULT_MAX_FRAMES = 1000
+/**
+ * 渲染端连接看门狗：主进程已对串口 open/write/close 做超时兜底（最坏约 16s），
+ * 这里再留一层 20s 保险，任何 IPC 异常悬挂都不能让连接按钮永久转圈。
+ */
+const CONNECT_WATCHDOG_MS = 20_000
+
+/** 把底层串口/IPC 错误翻译成可操作的中文提示 */
+function toFriendlyConnectError(err: unknown, portPath?: string): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  const port = portPath || '所选串口'
+  if (/Access denied|EACCES|EBUSY|EPERM|sharing violation|being used by another process|拒绝访问|占用/i.test(raw)) {
+    return `串口 ${port} 被占用或无访问权限，请关闭其他正在使用该串口的程序（如串口助手、其他 CAN 工具或本应用的其他窗口）后重试。原始错误：${raw}`
+  }
+  if (/ENOENT|does not exist|cannot find|找不到|不存在/i.test(raw)) {
+    return `串口 ${port} 不存在或已被拔出，请重新选择串口。原始错误：${raw}`
+  }
+  if (/超时|timeout/i.test(raw)) {
+    return raw
+  }
+  return raw
+}
 
 export const useCanStore = defineStore('can', () => {
   // ---- 设备与连接配置 ----
@@ -48,6 +69,7 @@ export const useCanStore = defineStore('can', () => {
 
   let unsubscribeFrames: (() => void) | null = null
   let firstBatchLogged = false
+  let connectInFlight: Promise<void> | null = null
   const rateTimestamps: number[] = []
 
   const currentDriver = computed(() => drivers.value.find((d) => d.id === driverId.value))
@@ -101,23 +123,50 @@ export const useCanStore = defineStore('can', () => {
     }
   }
 
-  async function connect(): Promise<void> {
+  function connect(): Promise<void> {
+    // 并发去重：开发模式自动连接、手动点击与 HMR 重入共享同一次进行中的连接
+    if (connectInFlight) return connectInFlight
+    connectInFlight = performConnect().finally(() => {
+      connectInFlight = null
+    })
+    return connectInFlight
+  }
+
+  async function performConnect(): Promise<void> {
     connecting.value = true
     lastError.value = ''
+
+    let watchdog: ReturnType<typeof setTimeout> | undefined
+    const watchdogPromise = new Promise<never>((_resolve, reject) => {
+      watchdog = setTimeout(() => {
+        reject(
+          new Error(
+            `连接超过 ${CONNECT_WATCHDOG_MS / 1000} 秒未响应，已自动停止等待。请检查串口是否被占用、设备驱动是否卡死，或重新插拔设备后重试`
+          )
+        )
+      }, CONNECT_WATCHDOG_MS)
+    })
+
     try {
-      await window.canAPI.connect(buildConnectOptions())
+      await Promise.race([window.canAPI.connect(buildConnectOptions()), watchdogPromise])
       connected.value = true
     } catch (err) {
-      lastError.value = err instanceof Error ? err.message : String(err)
-      throw err
+      const message = toFriendlyConnectError(err, portPath.value)
+      lastError.value = message
+      throw new Error(message)
     } finally {
+      if (watchdog) clearTimeout(watchdog)
       connecting.value = false
     }
   }
 
   async function disconnect(): Promise<void> {
-    await window.canAPI.disconnect()
-    connected.value = false
+    try {
+      await window.canAPI.disconnect()
+    } finally {
+      // 即使断开 IPC 异常，渲染端连接状态也必须复位，避免界面与按钮状态卡死
+      connected.value = false
+    }
   }
 
   async function send(input: CanFrameInput): Promise<void> {

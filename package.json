@@ -28,5 +28,9 @@
     "typescript": "^6.0.3",
     "vite": "^8.4.4",
     "vue-tsc": "^3.4.3"
+  },
+  "allowScripts": {
+    "@serialport/bindings-cpp@13.0.0": true,
+    "koffi@3.5.1": true
   }
 }

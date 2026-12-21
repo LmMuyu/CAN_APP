@@ -411,24 +411,7 @@ body {
   gap: 10px;
 }
 
-.fi-label {
-  color: var(--can-muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.fi-num-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-}
-
-.fi-num {
-  width: 84px;
-}
-
-/* 浮点 / 整数 多规则跟踪列表 */
+/* 跟踪数据帧卡片列表 */
 .conv-body {
   gap: 14px;
 }
@@ -455,12 +438,8 @@ body {
   white-space: nowrap;
 }
 
-.conv-section--float .conv-section-title {
-  color: #c4b5fd;
-}
-
-.conv-section--int .conv-section-title {
-  color: #86efac;
+.conv-section-title--track {
+  color: var(--can-text);
 }
 
 .conv-count {
@@ -544,36 +523,196 @@ body {
   min-width: 0;
 }
 
-.conv-preview {
-  display: inline-flex;
+/* 卡片上的实时转换结果栏 */
+.conv-result {
+  display: flex;
   align-items: center;
-  justify-content: flex-end;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 42%;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--can-border);
+  border-radius: 7px;
+  background: rgba(11, 15, 26, 0.55);
 }
 
-.conv-preview-value {
+.conv-result-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--can-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.conv-result-value {
   min-width: 0;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
+  text-align: right;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.conv-card--float .conv-preview-value {
+.conv-result--float .conv-result-value {
   color: #c4b5fd;
 }
 
-.conv-card--int .conv-preview-value {
+.conv-result--int .conv-result-value {
   color: #86efac;
 }
 
-.conv-preview.is-empty .conv-preview-value {
+.conv-result-value.is-waiting {
   color: var(--can-muted);
-  font-weight: 400;
   font-size: 11px;
+  font-weight: 400;
+}
+
+/* 字节条：两步点选转换区间（第一次起始、第二次结束） */
+.conv-bytes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.conv-bytes--waiting {
+  display: block;
+  padding: 8px 10px;
+  border: 1px dashed var(--can-border);
+  border-radius: 7px;
+  color: var(--can-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.conv-byte {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 34px;
+  padding: 2px 4px 3px;
+  border: 1px solid var(--can-border);
+  border-radius: 6px;
+  background: rgba(11, 15, 26, 0.5);
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    transform 0.05s ease;
+}
+
+.conv-byte:hover {
+  border-color: var(--can-accent);
+  background: rgba(64, 158, 255, 0.12);
+}
+
+.conv-byte:active {
+  transform: translateY(1px);
+}
+
+.conv-byte-index {
+  font-size: 9px;
+  line-height: 1.2;
+  color: var(--can-muted);
+}
+
+.conv-byte-value {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #cbd5e1;
+}
+
+/* 已提交区间内的字节 */
+.conv-byte.is-in-range {
+  border-color: rgba(96, 165, 250, 0.55);
+  background: rgba(64, 158, 255, 0.14);
+}
+
+.conv-byte.is-in-range .conv-byte-value {
+  color: #dbeafe;
+}
+
+/* 区间两个端点加强显示（置于 is-in-range 之后以覆盖同优先级样式） */
+.conv-byte.is-range-start,
+.conv-byte.is-range-end {
+  border-color: #60a5fa;
+  background: rgba(64, 158, 255, 0.3);
+}
+
+/* 第一次点击后等待结束字节：琥珀色呼吸提示 */
+.conv-byte.is-armed-start {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.22);
+  animation: conv-armed-pulse 1.1s ease-in-out infinite;
+}
+
+.conv-byte.is-armed-start .conv-byte-index,
+.conv-byte.is-armed-start .conv-byte-value {
+  color: #fde68a;
+}
+
+@keyframes conv-armed-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conv-byte.is-armed-start {
+    animation: none;
+  }
+}
+
+/* 点选步骤提示与当前区间摘要 */
+.conv-range-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.conv-pick-step {
+  color: var(--can-muted);
+}
+
+.conv-pick-step.is-armed {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.conv-range-summary {
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--can-border);
+  border-radius: 9px;
+  background: var(--can-panel-2);
+  color: #a9b7d4;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.conv-pick-cancel {
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: #f87171;
+  font-size: 10px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.conv-pick-cancel:hover {
+  text-decoration: underline;
 }
 
 .conv-remove {
@@ -600,10 +739,6 @@ body {
   align-items: center;
   gap: 8px 10px;
   flex-wrap: wrap;
-}
-
-.conv-controls .fi-num {
-  width: 78px;
 }
 
 .conv-hint {

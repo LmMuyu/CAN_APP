@@ -3,18 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCanStore } from '../stores/can'
 import FrameInspector from './FrameInspector.vue'
 import { bytesToHex, formatCanId, parseCanId } from '@shared/hex'
-import {
-  convertFloatRule,
-  convertIntRule,
-  createDefaultConverterState,
-  createFloatRule,
-  createIntRule
-} from '@shared/convert'
-import type {
-  ConverterState,
-  FloatConversionRule,
-  IntConversionRule
-} from '@shared/convert'
+import { convertRule, createDefaultConverterState, createTrackedRule } from '@shared/convert'
+import type { ConverterState, TrackedConversionRule } from '@shared/convert'
 import type { CanFrame } from '@shared/can'
 
 /**
@@ -56,20 +46,22 @@ function timeText(ts: number): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`
 }
 
-// ---- 数据转换面板（默认展开；浮点 / 整数各维护独立的多帧跟踪规则列表）----
+// ---- 数据转换面板（默认展开；所有跟踪帧卡片共用一个列表，类型在卡片内选择）----
 const inspectorVisible = ref(true)
 const converterState = ref<ConverterState>(createDefaultConverterState())
 /** 最近点击的表格行，仅用于行高亮反馈 */
 const selectedFrame = ref<CanFrame | null>(null)
 
-type AnyRule = FloatConversionRule | IntConversionRule
-
 /** 规则 ID（HEX）→ 规则 的索引：规则增删 / ID 改动时重建，表格行按帧 ID O(1) 命中 */
-const floatRuleMap = computed(() => buildRuleMap(converterState.value.floatRules))
-const intRuleMap = computed(() => buildRuleMap(converterState.value.intRules))
+const floatRuleMap = computed(() =>
+  buildRuleMap(converterState.value.rules.filter((rule) => rule.kind === 'float'))
+)
+const intRuleMap = computed(() =>
+  buildRuleMap(converterState.value.rules.filter((rule) => rule.kind === 'int'))
+)
 
-function buildRuleMap(rules: AnyRule[]): Map<number, AnyRule> {
-  const map = new Map<number, AnyRule>()
+function buildRuleMap(rules: TrackedConversionRule[]): Map<number, TrackedConversionRule> {
+  const map = new Map<number, TrackedConversionRule>()
   for (const rule of rules) {
     const text = rule.idText.trim()
     if (!text) continue
@@ -82,7 +74,7 @@ function buildRuleMap(rules: AnyRule[]): Map<number, AnyRule> {
   return map
 }
 
-function hasRuleForId(rules: AnyRule[], id: number): boolean {
+function hasRuleForId(rules: TrackedConversionRule[], id: number): boolean {
   for (const rule of rules) {
     try {
       if (parseCanId(rule.idText, true) === id) return true
@@ -105,16 +97,16 @@ watch(converterState, () => {
  */
 const columnCache = new WeakMap<CanFrame, { version: number; result: { float: string; int: string } }>()
 
-/** 表格两列的行级转换：按帧 ID 分别命中浮点 / 整数规则，两套规则互不干扰 */
+/** 表格两列的行级转换：按帧 ID 分别命中浮点 / 整数卡片规则，两类规则互不干扰 */
 function rowColumns(frame: CanFrame): { float: string; int: string } {
   const cached = columnCache.get(frame)
   if (cached && cached.version === columnVersion.value) return cached.result
 
-  const floatRule = floatRuleMap.value.get(frame.id) as FloatConversionRule | undefined
-  const intRule = intRuleMap.value.get(frame.id) as IntConversionRule | undefined
+  const floatRule = floatRuleMap.value.get(frame.id)
+  const intRule = intRuleMap.value.get(frame.id)
   const result = {
-    float: floatRule ? convertFloatRule(frame, floatRule) : '',
-    int: intRule ? convertIntRule(frame, intRule) : ''
+    float: floatRule ? convertRule(frame, floatRule) : '',
+    int: intRule ? convertRule(frame, intRule) : ''
   }
   columnCache.set(frame, { version: columnVersion.value, result })
   return result
@@ -126,17 +118,15 @@ function toggleInspector(): void {
 }
 
 /**
- * 点击数据行：把该帧 ID 快速加入浮点与整数跟踪列表（同一 ID 不重复添加）。
- * 加入后两类规则各自独立调整区间 / 字节序 / 参数；只新增跟踪，不删除任何已接收帧。
+ * 点击数据行：把该帧 ID 快速加入跟踪卡片列表（同一 ID 不重复添加）。
+ * 新卡片默认按浮点转换，可在卡片内切换为整数并两步点选字节区间；
+ * 只新增跟踪，不删除任何已接收帧。
  */
 function onRowClick(frame: CanFrame): void {
   selectedFrame.value = frame
   const idText = formatCanId(frame.id, frame.extended)
-  if (!hasRuleForId(converterState.value.floatRules, frame.id)) {
-    converterState.value.floatRules.push(createFloatRule(idText))
-  }
-  if (!hasRuleForId(converterState.value.intRules, frame.id)) {
-    converterState.value.intRules.push(createIntRule(idText))
+  if (!hasRuleForId(converterState.value.rules, frame.id)) {
+    converterState.value.rules.push(createTrackedRule(idText, 'float'))
   }
 }
 
@@ -229,7 +219,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
           class="flag-toggle flag-toggle--blue"
           :class="{ 'is-active': inspectorVisible }"
           :aria-pressed="inspectorVisible"
-          title="显示/收起数据转换面板：为一个或多个 CAN ID 分别配置浮点、整数跟踪规则"
+          title="显示/收起数据转换面板：添加跟踪数据帧卡片，在卡片内选择浮点/整数转换并点选字节区间"
           @click="toggleInspector"
         >
           数据转换
@@ -261,7 +251,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
             class="grid-row data-row"
             :class="[frame.direction, { 'is-selected': isRowSelected(frame) }]"
             :style="{ height: `${ROW_HEIGHT}px` }"
-            :title="'点击把该帧 ID 加入数据转换跟踪（浮点 + 整数各一条规则）'"
+            :title="'点击把该帧 ID 加入数据转换跟踪（在卡片内选择转为浮点或整数）'"
             @click="onRowClick(frame)"
           >
             <span class="cell-index">{{ startIndex + i + 1 }}</span>

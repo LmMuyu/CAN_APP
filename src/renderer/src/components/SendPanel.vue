@@ -7,12 +7,12 @@ import { asciiToBytes, hexToBytes, parseCanId } from '@shared/hex'
 
 const store = useCanStore()
 
-const idText = ref('123')
+const idText = ref('')
 const extended = ref(false)
 const fd = ref(false)
 const brs = ref(true)
 const inputMode = ref<'hex' | 'text'>('hex')
-const hexData = ref('01 02 03 04 05 06 07 08')
+const hexData = ref('')
 const textData = ref('Hello CAN')
 const sending = ref(false)
 
