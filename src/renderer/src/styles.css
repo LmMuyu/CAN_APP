@@ -224,7 +224,7 @@ body {
 
 .grid-row {
   display: grid;
-  grid-template-columns: 56px 104px 64px 132px 118px 50px minmax(280px, 1fr);
+  grid-template-columns: 56px 104px 64px 132px 118px 50px minmax(160px, 1fr) 120px 150px;
   align-items: center;
   gap: 8px;
   padding: 0 12px;
@@ -247,13 +247,37 @@ body {
   min-height: 0;
 }
 
+/* 表格 + 右侧帧检查器左右分栏 */
+.monitor-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.table-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .data-row {
   border-bottom: 1px solid rgba(255, 255, 255, 0.045);
-  cursor: default;
+  cursor: pointer;
 }
 
 .data-row:hover {
   background: rgba(64, 158, 255, 0.09);
+}
+
+.data-row.is-selected {
+  background: rgba(64, 158, 255, 0.16);
+  box-shadow: inset 2px 0 0 var(--can-accent);
+}
+
+.data-row.is-selected:hover {
+  background: rgba(64, 158, 255, 0.2);
 }
 
 .data-row.tx {
@@ -262,6 +286,11 @@ body {
 
 .data-row.tx:hover {
   background: rgba(251, 191, 36, 0.1);
+}
+
+.data-row.tx.is-selected,
+.data-row.tx.is-selected:hover {
+  background: rgba(64, 158, 255, 0.16);
 }
 
 .cell-index {
@@ -294,6 +323,22 @@ body {
   letter-spacing: 0.4px;
 }
 
+.cell-float,
+.cell-int {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cell-float {
+  color: #c4b5fd;
+}
+
+.cell-int {
+  color: #86efac;
+}
+
 .dir-tag {
   width: 46px;
   justify-content: center;
@@ -308,6 +353,263 @@ body {
   text-align: center;
   color: var(--can-muted);
   font-size: 13px;
+}
+
+/* ===== 右侧数据转换面板（浮点 / 整数多规则跟踪） ===== */
+.frame-inspector {
+  flex: 0 0 380px;
+  width: 380px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--can-border);
+  background: #0e1424;
+  /* 允许拖拽左边缘调整宽度；内容区自行滚动 */
+  resize: horizontal;
+  overflow: hidden;
+}
+
+.fi-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--can-border);
+}
+
+.fi-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.fi-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--can-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fi-close:hover {
+  background: #1c2540;
+  color: #fff;
+}
+
+.fi-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fi-label {
+  color: var(--can-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.fi-num-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.fi-num {
+  width: 84px;
+}
+
+/* 浮点 / 整数 多规则跟踪列表 */
+.conv-body {
+  gap: 14px;
+}
+
+.conv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.conv-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conv-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.conv-section--float .conv-section-title {
+  color: #c4b5fd;
+}
+
+.conv-section--int .conv-section-title {
+  color: #86efac;
+}
+
+.conv-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--can-border);
+  border-radius: 9px;
+  background: var(--can-panel-2);
+  color: var(--can-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.conv-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.conv-actions .el-button {
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.conv-empty {
+  padding: 10px 12px;
+  border: 1px dashed var(--can-border);
+  border-radius: 8px;
+  color: var(--can-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.conv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--can-border);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--can-panel-2);
+}
+
+.conv-card--float {
+  border-left-color: #a78bfa;
+}
+
+.conv-card--int {
+  border-left-color: #4ade80;
+}
+
+.conv-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.conv-dot--float {
+  background: #a78bfa;
+  box-shadow: 0 0 6px rgba(167, 139, 250, 0.8);
+}
+
+.conv-dot--int {
+  background: #4ade80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.8);
+}
+
+.conv-rule-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.conv-id-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.conv-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 42%;
+}
+
+.conv-preview-value {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conv-card--float .conv-preview-value {
+  color: #c4b5fd;
+}
+
+.conv-card--int .conv-preview-value {
+  color: #86efac;
+}
+
+.conv-preview.is-empty .conv-preview-value {
+  color: var(--can-muted);
+  font-weight: 400;
+  font-size: 11px;
+}
+
+.conv-remove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--can-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.conv-remove:hover {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+.conv-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+}
+
+.conv-controls .fi-num {
+  width: 78px;
+}
+
+.conv-hint {
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--can-muted);
 }
 
 /* ===== 发送面板 ===== */
