@@ -13,7 +13,7 @@ const fd = ref(false)
 const brs = ref(true)
 const inputMode = ref<'hex' | 'text'>('hex')
 const hexData = ref('')
-const textData = ref('Hello CAN')
+const textData = ref('')
 const sending = ref(false)
 
 const dataBytes = computed<number[]>(() => {

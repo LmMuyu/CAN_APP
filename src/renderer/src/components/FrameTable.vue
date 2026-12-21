@@ -29,7 +29,22 @@ let resizeObserver: ResizeObserver | null = null
 const rows = computed(() => store.filteredFrames)
 const total = computed(() => rows.value.length)
 
-const startIndex = computed(() => Math.max(0, Math.floor(scrollTop.value / ROW_HEIGHT) - OVERSCAN))
+const startIndex = computed(() => {
+  const raw = Math.max(0, Math.floor(scrollTop.value / ROW_HEIGHT) - OVERSCAN)
+  // 过滤切换 / 清空导致总行数收缩时，钳制到末尾以内，避免旧 scrollTop 切出空窗口
+  return total.value === 0 ? 0 : Math.min(raw, total.value - 1)
+})
+
+/** 空列表提示随当前方向过滤变化，避免发送 TX 后被缓存淘汰时仍提示“未选择设备” */
+const emptyHint = computed(() => {
+  if (store.filterDirection === 'tx') {
+    return '当前缓存中没有发送 TX 帧 — 在下方「报文发送」面板发送一帧后即会显示；若刚发送过却消失，可调大「最大缓存」或暂停刷新（CSV 记录不受缓存上限影响）'
+  }
+  if (store.filterDirection === 'rx') {
+    return '当前缓存中没有接收 RX 帧 — 请确认设备已连接且总线有数据，或切换到「全部」查看发送 TX 帧'
+  }
+  return '暂无报文 — 先在左上角选择「虚拟设备」体验完整链路，或连接真实 CAN 适配器'
+})
 const visibleCount = computed(() => Math.ceil(viewportHeight.value / ROW_HEIGHT) + OVERSCAN * 2)
 const endIndex = computed(() => Math.min(total.value, startIndex.value + visibleCount.value))
 const visibleRows = computed(() => rows.value.slice(startIndex.value, endIndex.value))
@@ -142,6 +157,27 @@ watch(
     await nextTick()
     const el = viewport.value
     if (el) el.scrollTop = el.scrollHeight
+  }
+)
+
+/**
+ * 切换方向 / ID 过滤后结果集可能从上千行收缩到几行（如 TX 只有手动发送的帧）。
+ * 必须先把虚拟滚动索引同步归零，再按自动滚动决定是否贴底；否则旧 scrollTop 会让
+ * startIndex 远大于结果总数，表格在滚动事件级联收敛前长时间渲染 0 行。
+ */
+watch(
+  () => [store.filterDirection, store.filterIdText],
+  async () => {
+    scrollTop.value = 0
+    await nextTick()
+    const el = viewport.value
+    if (!el) return
+    if (store.autoscroll && !store.paused) {
+      el.scrollTop = el.scrollHeight
+      scrollTop.value = el.scrollTop
+    } else {
+      el.scrollTop = 0
+    }
   }
 )
 
@@ -289,7 +325,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect())
           </div>
           <div :style="{ height: `${bottomPadding}px` }"></div>
 
-          <div v-if="total === 0" class="empty-hint">暂无报文 — 先在左上角选择「虚拟设备」体验完整链路，或连接真实 CAN 适配器</div>
+          <div v-if="total === 0" class="empty-hint">{{ emptyHint }}</div>
         </div>
       </div>
 

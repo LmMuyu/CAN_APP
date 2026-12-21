@@ -23,7 +23,7 @@ function toFriendlyConnectError(err: unknown, portPath?: string): string {
   const raw = err instanceof Error ? err.message : String(err)
   const port = portPath || '所选串口'
   if (/Access denied|EACCES|EBUSY|EPERM|sharing violation|being used by another process|拒绝访问|占用/i.test(raw)) {
-    return `串口 ${port} 被占用或无访问权限，请关闭其他正在使用该串口的程序（如串口助手、其他 CAN 工具或本应用的其他窗口）后重试。原始错误：${raw}`
+    return `串口 ${port} 被占用或无访问权限`
   }
   if (/ENOENT|does not exist|cannot find|找不到|不存在/i.test(raw)) {
     return `串口 ${port} 不存在或已被拔出，请重新选择串口。原始错误：${raw}`
@@ -32,6 +32,28 @@ function toFriendlyConnectError(err: unknown, portPath?: string): string {
     return raw
   }
   return raw
+}
+
+/**
+ * 环形缓存裁剪：超出上限时优先丢弃最旧的 RX 帧，尽量保留用户主动发送的 TX 帧。
+ * TX 仅来自手动发送、频率很低；若与高速 RX 按同一时间序淘汰，发送后切到「发送 TX」
+ * 过滤时帧往往已被挤出缓存，表格会误显示“暂无报文”。CSV 全量记录不受此缓存上限影响。
+ */
+function trimFrames(list: CanFrame[], limit: number): CanFrame[] {
+  if (list.length <= limit) return list
+  const overflow = list.length - limit
+  const kept: CanFrame[] = []
+  let removedRx = 0
+  for (const frame of list) {
+    if (frame.direction === 'rx' && removedRx < overflow) {
+      removedRx += 1
+      continue
+    }
+    kept.push(frame)
+  }
+  // RX 数量不足（缓存中 TX 占比极高）时，再从最旧处补足到上限
+  if (kept.length > limit) kept.splice(0, kept.length - limit)
+  return kept
 }
 
 export const useCanStore = defineStore('can', () => {
@@ -205,10 +227,7 @@ export const useCanStore = defineStore('can', () => {
 
     if (paused.value) return
 
-    const limit = maxFrames.value
-    const next = frames.value.concat(batch)
-    if (next.length > limit) next.splice(0, next.length - limit)
-    frames.value = next
+    frames.value = trimFrames(frames.value.concat(batch), maxFrames.value)
   }
 
   /** 修改缓存上限：规范化为 1 ~ 硬上限 的整数；调小时立即裁剪最旧帧 */
@@ -218,7 +237,7 @@ export const useCanStore = defineStore('can', () => {
     const clamped = Math.min(n, HARD_MAX_FRAMES)
     maxFrames.value = clamped
     if (frames.value.length > clamped) {
-      frames.value = frames.value.slice(frames.value.length - clamped)
+      frames.value = trimFrames(frames.value, clamped)
     }
   }
 
