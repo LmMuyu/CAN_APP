@@ -304,6 +304,12 @@ export const useCanStore = defineStore('can', () => {
     }
   }
 
+  /** 按稳定 ID 删除单条历史；响应式列表变更后由 watcher 同步 localStorage */
+  function removeSendHistory(id: string): void {
+    if (!id) return
+    sendHistory.value = sendHistory.value.filter((entry) => entry.id !== id)
+  }
+
   async function toggleRecording(): Promise<void> {
     if (recording.value) {
       await window.canAPI.stopRecord()
@@ -390,6 +396,7 @@ export const useCanStore = defineStore('can', () => {
     disconnect,
     send,
     setHistoryLimit,
+    removeSendHistory,
     toggleRecording,
     setMaxFrames,
     clearFrames

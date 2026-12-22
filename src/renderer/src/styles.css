@@ -899,7 +899,7 @@ body {
 
 .history-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: 34px minmax(0, 1fr) 34px;
   align-items: stretch;
   min-height: 49px;
   border-bottom: 1px solid rgba(36, 48, 73, 0.72);
@@ -953,6 +953,48 @@ body {
 }
 
 .history-resend:disabled {
+  cursor: default;
+}
+
+.history-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  margin: 7px 4px 7px 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #8b98b1;
+  font-size: 15px;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.12s ease,
+    color 0.12s ease,
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.history-row:hover .history-delete,
+.history-row:focus-within .history-delete {
+  opacity: 1;
+}
+
+.history-delete:hover {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.14);
+  color: #f87171;
+}
+
+.history-delete:focus-visible {
+  opacity: 1;
+  outline: 2px solid #f87171;
+  outline-offset: 0;
+}
+
+.history-delete:disabled {
   cursor: default;
 }
 
@@ -1046,7 +1088,8 @@ body {
 }
 
 @media (hover: none) {
-  .history-resend {
+  .history-resend,
+  .history-delete {
     opacity: 1;
   }
 }

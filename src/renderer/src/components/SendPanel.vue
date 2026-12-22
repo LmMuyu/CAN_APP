@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, Loading, Promotion } from '@element-plus/icons-vue'
+import { Clock, Delete, Loading, Promotion } from '@element-plus/icons-vue'
 import { useCanStore } from '../stores/can'
 import type { SendHistoryEntry } from '../stores/can'
 import type { CanFrameInput } from '@shared/can'
@@ -145,6 +145,11 @@ function resendHistory(entry: SendHistoryEntry): Promise<void> {
     { inputMode: entry.inputMode, text: entry.text },
     entry.id
   )
+}
+
+/** 右侧删除图标：按稳定 ID 删除当前记录，并由 store 同步本地存储 */
+function deleteHistory(entry: SendHistoryEntry): void {
+  store.removeSendHistory(entry.id)
 }
 
 function historyDataText(entry: SendHistoryEntry): string {
@@ -349,11 +354,22 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="history-data mono">{{ historyDataText(entry) }}</span>
               </button>
+
+              <button
+                type="button"
+                class="history-delete"
+                :disabled="sendingEntryId === entry.id"
+                :title="`删除 ${formatCanId(entry.input.id, entry.input.extended)} 的历史记录`"
+                aria-label="删除此历史记录"
+                @click="deleteHistory(entry)"
+              >
+                <el-icon><Delete /></el-icon>
+              </button>
             </div>
           </div>
 
           <div v-if="store.sendHistory.length > 0" class="history-popover-foot">
-            单击记录填入发送框 · 鼠标移到记录左侧点击箭头直接发送
+            单击记录填入发送框 · 左侧箭头直接发送 · 右侧图标删除
           </div>
         </div>
       </div>
