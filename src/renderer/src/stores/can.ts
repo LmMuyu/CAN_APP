@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   CanFrame,
@@ -17,6 +17,84 @@ const DEFAULT_MAX_FRAMES = 1000
  * 这里再留一层 20s 保险，任何 IPC 异常悬挂都不能让连接按钮永久转圈。
  */
 const CONNECT_WATCHDOG_MS = 20_000
+
+/** 发送历史：仅保存在本机渲染进程 localStorage，不经过主进程或 CSV */
+const DEFAULT_HISTORY_LIMIT = 20
+const HARD_MAX_HISTORY = 500
+const HISTORY_STORAGE_KEY = 'can-studio:send-history:v1'
+const HISTORY_LIMIT_STORAGE_KEY = 'can-studio:send-history-limit:v1'
+
+export interface SendHistoryContext {
+  inputMode: 'hex' | 'text'
+  /** 文本模式的原始输入，便于再次回填；HEX 模式可省略 */
+  text?: string
+}
+
+export interface SendHistoryEntry extends SendHistoryContext {
+  /** 本地生成的稳定标识；列表重排或裁剪时不复用数组下标 */
+  id: string
+  input: CanFrameInput
+  sentAt: number
+}
+
+function normalizeHistoryLimit(value: unknown): number {
+  const n = Math.trunc(Number(value))
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_HISTORY_LIMIT
+  return Math.min(n, HARD_MAX_HISTORY)
+}
+
+function loadHistoryLimit(): number {
+  try {
+    const raw = localStorage.getItem(HISTORY_LIMIT_STORAGE_KEY)
+    return raw === null ? DEFAULT_HISTORY_LIMIT : normalizeHistoryLimit(raw)
+  } catch {
+    return DEFAULT_HISTORY_LIMIT
+  }
+}
+
+function isHistoryEntry(value: unknown): value is SendHistoryEntry {
+  if (!value || typeof value !== 'object') return false
+  const entry = value as Partial<SendHistoryEntry>
+  const input = entry.input
+  return (
+    typeof entry.id === 'string' &&
+    typeof entry.sentAt === 'number' &&
+    (entry.inputMode === 'hex' || entry.inputMode === 'text') &&
+    !!input &&
+    typeof input.id === 'number' &&
+    Number.isFinite(input.id) &&
+    typeof input.extended === 'boolean' &&
+    typeof input.fd === 'boolean' &&
+    Array.isArray(input.data) &&
+    input.data.length <= 64 &&
+    input.data.every((b) => Number.isInteger(b) && b >= 0 && b <= 255) &&
+    (input.brs === undefined || typeof input.brs === 'boolean') &&
+    (entry.inputMode !== 'text' || typeof entry.text === 'string')
+  )
+}
+
+function loadSendHistory(limit: number): SendHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter(isHistoryEntry)
+      .sort((a, b) => b.sentAt - a.sentAt)
+      .slice(0, limit)
+  } catch {
+    return []
+  }
+}
+
+function persistLocal(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // 隐私模式、存储空间不足等情况下仍允许本次运行使用历史，只是无法持久化
+  }
+}
 
 /** 把底层串口/IPC 错误翻译成可操作的中文提示 */
 function toFriendlyConnectError(err: unknown, portPath?: string): string {
@@ -84,6 +162,17 @@ export const useCanStore = defineStore('can', () => {
   const frames = shallowRef<CanFrame[]>([])
   const totalReceived = ref(0)
   const frameRate = ref(0)
+
+  // ---- 发送历史（最新在前；limit 与列表分别持久化）----
+  const historyLimit = ref(loadHistoryLimit())
+  const sendHistory = ref<SendHistoryEntry[]>(loadSendHistory(historyLimit.value))
+
+  watch(
+    sendHistory,
+    (list) => persistLocal(HISTORY_STORAGE_KEY, JSON.stringify(list)),
+    { deep: true }
+  )
+  watch(historyLimit, (limit) => persistLocal(HISTORY_LIMIT_STORAGE_KEY, String(limit)))
 
   // ---- 过滤 ----
   const filterIdText = ref('')
@@ -191,8 +280,28 @@ export const useCanStore = defineStore('can', () => {
     }
   }
 
-  async function send(input: CanFrameInput): Promise<void> {
+  async function send(input: CanFrameInput, context?: SendHistoryContext): Promise<void> {
     await window.canAPI.send(input)
+
+    // 仅记录真正发送成功的帧，并复制 data，避免后续表单修改影响历史快照
+    const entry: SendHistoryEntry = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+      input: { ...input, data: [...input.data] },
+      inputMode: context?.inputMode ?? 'hex',
+      text: context?.text,
+      sentAt: Date.now()
+    }
+    sendHistory.value = [entry, ...sendHistory.value].slice(0, historyLimit.value)
+  }
+
+  /** 调整历史条数上限；调小后立即丢弃最旧的记录 */
+  function setHistoryLimit(value: number | string | null | undefined): void {
+    const n = Math.trunc(Number(value))
+    if (!Number.isFinite(n) || n < 1) return
+    historyLimit.value = Math.min(n, HARD_MAX_HISTORY)
+    if (sendHistory.value.length > historyLimit.value) {
+      sendHistory.value = sendHistory.value.slice(0, historyLimit.value)
+    }
   }
 
   async function toggleRecording(): Promise<void> {
@@ -267,6 +376,8 @@ export const useCanStore = defineStore('can', () => {
     frames,
     totalReceived,
     frameRate,
+    historyLimit,
+    sendHistory,
     filterIdText,
     filterDirection,
     // getters
@@ -278,6 +389,7 @@ export const useCanStore = defineStore('can', () => {
     connect,
     disconnect,
     send,
+    setHistoryLimit,
     toggleRecording,
     setMaxFrames,
     clearFrames
